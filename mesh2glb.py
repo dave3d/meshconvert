@@ -10,6 +10,8 @@
 """ Convert a mesh file to a GLB file. """
 import sys
 import os
+import tempfile
+from contextlib import ExitStack
 import pymeshlab as ml
 import trimesh
 import glbutils
@@ -35,54 +37,45 @@ def mesh2glb(inname, outname, removeColor=False, meshColor=None):
     words = inname.split(".")
     suffix = words[-1]
 
-    tmpname = ""
+    with ExitStack() as stack:
+        tmpname = ""
 
-    if suffix in trimesh.exchange.load.available_formats():
-        # skip the meshlab stuff if trimesh supports in input format
-        tmpname = inname
-    else:
-        # Use meshlab to read the mesh
-        ms = ml.MeshSet()
+        if suffix in trimesh.exchange.load.available_formats():
+            # skip the meshlab stuff if trimesh supports in input format
+            tmpname = inname
+        else:
+            # Use meshlab to read the mesh
+            ms = ml.MeshSet()
+            try:
+                ms.load_new_mesh(inname)
+
+                tempdir = stack.enter_context(tempfile.TemporaryDirectory())
+                tmpname = os.path.join(tempdir, "mesh.ply")
+
+                # Save a temporary PLY file
+                ms.save_current_mesh(tmpname)
+            except ValueError:
+                print("Error: failed to load ", inname)
+                sys.exit(1)
+
         try:
-            ms.load_new_mesh(inname)
-
-            # remove the suffix of the input name
-            dotpos = inname.rfind(".")
-            if dotpos != -1:
-                rootname = inname[0:dotpos]
-            else:
-                rootname = inname
-
-            tmpname = rootname + ".ply"
-
-            # Save a temporary PLY file
-            ms.save_current_mesh(tmpname)
+            tmesh = trimesh.load(tmpname)
         except ValueError:
-            print("Error: failed to load ", inname)
-            sys.exit(1)
+            print("Error: failed to load ", tmpname)
+            sys.exit(2)
 
-    try:
-        tmesh = trimesh.load(tmpname)
-    except ValueError:
-        print("Error: failed to load ", tmpname)
-        sys.exit(2)
+        mesh = glbutils.getSceneMesh(tmesh)
 
-    mesh = glbutils.getSceneMesh(tmesh)
+        if removeColor:
+            glbutils.removeVertexColor(mesh)
 
-    if removeColor:
-        glbutils.removeVertexColor(mesh)
+        if meshColor is None:
+            glbutils.setFaceColor(mesh, meshColor)
 
-    if meshColor is None:
-        glbutils.setFaceColor(mesh, meshColor)
-
-    try:
-        mesh.export(outname)
-    except ValueError:
-        print("Error: failed to write ", outname)
-
-    # Clean up the temp PLY file
-    if tmpname != inname:
-        os.remove(tmpname)
+        try:
+            mesh.export(outname)
+        except ValueError:
+            print("Error: failed to write ", outname)
 
 
 if __name__ == "__main__":

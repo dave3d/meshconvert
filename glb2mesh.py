@@ -11,6 +11,7 @@
 
 import sys
 import os
+import tempfile
 import pymeshlab as ml
 import trimesh
 import glbutils
@@ -71,31 +72,23 @@ def glb2mesh(inname, outname, removeColor=False, meshColor=None):
 
     else:
         # write out a PLY and then use MeshLab
-        dotpos = inname.rfind(".")
-        if dotpos != -1:
-            rootname = inname[0:dotpos]
-        else:
-            rootname = inname
-        tmpname = rootname + ".ply"
+        with tempfile.TemporaryDirectory() as tempdir:
+            tmpname = os.path.join(tempdir, "mesh.ply")
+            mesh.export(tmpname)
+            try:
+                ms = ml.MeshSet()
+                ms.load_new_mesh(tmpname)
+                print("Meshlab load: ", tmpname)
+            except ValueError:
+                print("Error: Intermediate conversion failed.")
+                sys.exit(3)
 
-        mesh.export(tmpname)
-        try:
-            ms = ml.MeshSet()
-            ms.load_new_mesh(tmpname)
-            print("Meshlab load: ", tmpname)
-        except ValueError:
-            print("Error: Intermediate conversion failed.")
-            sys.exit(3)
-
-        try:
-            ms.save_current_mesh(outname)
-            print("Meshlab save: ", outname)
-        except ValueError:
-            print("Error: failed to save", outname)
-            sys.exit(4)
-
-        if tmpname != inname:
-            os.remove(tmpname)
+            try:
+                ms.save_current_mesh(outname)
+                print("Meshlab save: ", outname)
+            except ValueError:
+                print("Error: failed to save", outname)
+                sys.exit(4)
 
 
 if __name__ == "__main__":
